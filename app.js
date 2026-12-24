@@ -1,6 +1,6 @@
 import { TYPES, PATTERNS, SLOTS, typeOf } from './labels.js';
-import { Stylist, pairsOf, say, PALETTE, colorName, slotOf, sig, dropSkin } from './engine.js';
-import { readPhoto } from './photo.js'; import { ai, ask, tags } from './ai.js'; import { all, put, del, uid } from './db.js';
+import { Stylist, pairsOf, say, PALETTE, colorName, slotOf, sig, dropSkin, dE } from './engine.js';
+import { readPhoto } from './photo.js'; import { ai, ask, tags, rest } from './ai.js'; import { finder, findPieces, boxEditor } from './split.js'; import { all, put, del, uid } from './db.js';
 const $ = s => document.querySelector(s), esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt()};`);
 const S = { items: [], outfits: [], nos: [], likes: [], fb: null, votes: 0, oview: 'saved', tab: 'closet', slot: 'all', q: '', season: 'any', occasion: 'any', lock: new Set(), deck: null, at: 0 };
 const FORM = ['Casual', 'Smart', 'Dressy'], WARM = ['Warm weather', 'All year', 'Cold weather'];
@@ -31,12 +31,12 @@ const VIEW = {
     return `${mine.length > 11 ? `<p style="margin-bottom:12px"><input id="q" type="search" placeholder="Search ${mine.length} pieces" aria-label="Search" value="${esc(S.q)}"></p>` : ''}${chips([['all', `All ${mine.length}`], ...(check.length ? [['check', `To check ${check.length}`]] : []), ...have], S.slot, 'slot')}<div class="grid" id="list">${list.map(i => card(i, { tag: i.check ? 'Check' : '' })).join('') || '<p>Nothing matches that search.</p>'}</div>`;
   },
   outfits() {
-    $('#title').textContent = 'Outfits'; $('#tools').innerHTML = closet().length > 1 ? '<button class="b" data-do="build">New outfit</button>' : '';
+    $('#title').textContent = 'Outfits'; $('#tools').innerHTML = '<button class="b" data-do="newoutfit">New outfit</button>';
     const l = S.outfits.filter(o => pieces(o).length).sort((a, b) => !!b.fav - !!a.fav || b.created - a.created);
     const lk = S.likes.filter(o => o.itemIds.every(item)).sort((a, b) => b.created - a.created); if (!lk.length) S.oview = 'saved';
     const bar = lk.length ? chips([['saved', `Saved ${l.length}`], ['liked', `Liked ideas ${lk.length}`]], S.oview, 'oview') : '';
     if (S.oview === 'liked') return bar + `<div class="looks">${lk.map(o => `<button class="pc" data-do="liked" data-id="${esc(o.id)}">${look(pieces(o))}<span class="n">${esc(titleOf(o))}</span></button>`).join('')}</div>`;
-    if (!l.length) return `${bar}<div class="empty">${bar ? '' : RAIL}<h2>Save the matches you love</h2><p>Every outfit you save also teaches the app your taste, so new ideas get closer to it.</p>${closet().length > 1 ? '<button class="b" data-do="build">Put one together</button>' : '<button class="b" data-do="add">Add clothes first</button>'}</div>`;
+    if (!l.length) return `${bar}<div class="empty">${bar ? '' : RAIL}<h2>Save the matches you love</h2><p>Every outfit you save also teaches the app your taste, so new ideas get closer to it.</p>${closet().length > 1 ? '<button class="b" data-do="build">Put one together</button>' : '<button class="b" data-do="add">Add clothes first</button>'}<button class="b q" data-do="fromphoto">Start from an outfit photo</button></div>`;
     return `${bar}<div class="looks">${l.map(o => `<button class="pc" data-do="outfit" data-id="${esc(o.id)}">${look(pieces(o))}${o.fav ? `<span class="hrt" role="img" aria-label="Favourite">${HEART}</span>` : ''}<span class="n">${esc(titleOf(o))}</span><small>${worn(o)}</small></button>`).join('')}</div>`;
   },
   ideas() {
@@ -115,6 +115,49 @@ async function readAll() { // give every new piece its fingerprint and tags
 }
 const offer = () => sheet('Let the app recognise your clothes', `<p>A small fashion model can run right here on your phone. It sees what each piece is, finds pieces that look alike, and learns from the outfits you save.</p><p>It is a one-time download of about 115 MB, so use wifi. Your photos are never uploaded.</p>${ai.crashed ? '<p>Last time it stopped while starting. Closing other apps first can help.</p>' : ''}<div class="row eq"><button class="b q" data-do="ai-off">Not now</button><button class="b" data-do="ai-on">Download</button></div>`);
 
+// ---- one outfit photo, several pieces
+const ONE = { top: 'Top', bottom: 'Trousers or skirt', dress: 'Dress', layer: 'Jacket or cardigan', shoes: 'Shoes', bag: 'Bag', extra: 'Extra' }, FIRST = { top: 'tshirt', bottom: 'trousers', dress: 'dress', layer: 'jacket', shoes: 'sneakers', bag: 'handbag', extra: 'scarf' };
+const showing = q => $('#sheet').open && $(q);
+let P; // the photo being split: { pic, url, list, at, state, from, found }
+async function startSplit(file, from) {
+  let bmp; try { bmp = await createImageBitmap(file); } catch { return toast('This photo could not be opened'); }
+  const k = Math.min(1, 1800 / Math.max(bmp.width, bmp.height)), c = Object.assign(document.createElement('canvas'), { width: Math.round(bmp.width * k), height: Math.round(bmp.height * k) }), x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(bmp, 0, 0, c.width, c.height); bmp.close();
+  if (P) URL.revokeObjectURL(P.url); const pic = await new Promise(r => c.toBlob(r, 'image/jpeg', .9)); P = { c, pic, url: URL.createObjectURL(pic), list: [], at: -1, state: finder.on ? 'busy' : 'ask', from };
+  drawSplit(); if (finder.on) await find();
+}
+async function find() { const me = P; me.state = 'busy'; me.msg = 'Looking for the pieces'; drawSplit(); rest();
+  try { const l = await findPieces(me.pic, (a, b) => { me.msg = a >= b ? 'Looking for the pieces' : `Getting the piece finder, ${Math.round(a / 1e6)} of ${Math.round(b / 1e6)} MB`; const m = $('#sp-msg'); if (m && P === me) m.textContent = me.msg; });
+    if (P !== me) return; me.list.push(...l); me.state = 'done'; me.at = me.list.length ? 0 : -1; }
+  catch (e) { console.warn(e); if (P !== me) return; me.state = 'failed'; }
+  if (showing('#sp')) drawSplit(); }
+function drawSplit() { const p = P.list[P.at], n = P.list.length;
+  const say = { ask: 'The app can find the pieces for you. That needs one extra download of about 60 MB, so use wifi. The photo stays on this phone. You can also mark them yourself.', failed: 'The piece finder did not start. You can mark the pieces yourself.', done: n ? 'Check the boxes. Tap one to move it, or drag its corners.' : 'No clothes found. Mark each piece with a box.', busy: '' }[P.state];
+  sheet('Pieces in this photo', `<div id="sp" style="display:grid;gap:14px"><div class="spw"><img src="${P.url}" alt="Your outfit photo"></div>${P.state === 'busy' ? `<p id="sp-msg" role="status">${esc(P.msg || 'Looking for the pieces')}</p>` : `<p>${say}</p>`}${P.state === 'ask' ? '<button class="b" data-do="sp-find">Find the pieces for me</button>' : ''}
+${p ? `<div class="two" style="align-items:end"><label>Piece ${P.at + 1}<select id="sp-kind">${Object.entries(ONE).map(([k, l]) => `<option value="${k}" ${k === p.kind ? 'selected' : ''}>${l}</option>`).join('')}</select></label><button class="b q" data-do="sp-del">Remove this box</button></div>` : ''}
+<div class="row eq">${P.state === 'busy' ? '' : '<button class="b q" data-do="sp-add">Add a box</button>'}${n ? `<button class="b" data-do="sp-next">Next</button>` : ''}</div></div>`);
+  boxEditor($('.spw'), P.list, P.at, i => { P.at = i; const y = $('#sheet').scrollTop; drawSplit(); $('#sheet').scrollTop = y; }); }
+async function cutPieces() { // every box becomes a piece, read like any other photo
+  const me = P; me.state = 'done'; sheet('Reading the pieces', '<p id="sp-msg" role="status">One moment</p>'); const out = [];
+  if (ai.on) ai.onprogress = (a, b) => { const m = $('#sp-msg'); if (m && a < b) m.textContent = `Getting the style model, ${Math.round(a / 1e6)} of ${Math.round(b / 1e6)} MB`; };
+  for (const [n, q] of me.list.entries()) { const m = showing('#sp-msg'); if (!m || P !== me) return; m.textContent = `Piece ${n + 1} of ${me.list.length}`;
+    const { width: W, height: H } = me.c, g = .015, a = Math.max(0, q.b[0] - g) * W, b = Math.max(0, q.b[1] - g) * H, w = Math.min(1, q.b[2] + g) * W - a, h = Math.min(1, q.b[3] + g) * H - b, c = Object.assign(document.createElement('canvas'), { width: Math.round(w), height: Math.round(h) }); c.getContext('2d').drawImage(me.c, a, b, w, h, 0, 0, c.width, c.height);
+    const r = await readPhoto(await new Promise(k => c.toBlob(k, 'image/jpeg', .92))), t0 = typeOf(q.type && typeOf(q.type).slot === q.kind ? q.type : FIRST[q.kind]);
+    let i = { id: uid(), ...r, useCut: !!r.cut, type: t0.id, pattern: 'plain', form: t0.form, warm: t0.warm, emb: null, check: true, name: '', status: 'closet', created: Date.now() + n };
+    if (ai.on) try { const emb = await ask(i.photo), t = await tags(emb, !q.set && ['top', 'layer'].includes(q.kind) ? ['top', 'layer'] : [q.kind]); i = { ...i, emb, type: t.type, pattern: t.pattern, form: t.form, warm: t.warm, colors: t.worn ? dropSkin(i.colors) : i.colors, check: t.sure < .8 }; } catch (e) { console.warn(e); }
+    const dot = (x, y) => x.reduce((s, v, k) => s + v * y[k], 0);
+    const own = closet().filter(o => o.id !== me.from && slotOf(o) === slotOf(i) && /skirt/.test(o.type) === /skirt/.test(i.type)).map(o => ({ o, v: i.emb && o.emb ? dot(i.emb, o.emb) : o.type === i.type ? .7 : 0, d: i.colors[0] && o.colors[0] ? dE(i.colors[0].hex, o.colors[0].hex) : 99 })).filter(x => x.v > .66 && x.d < 24).sort((x, y) => y.v - y.d / 200 - x.v + x.d / 200).slice(0, 3).map(x => x.o);
+    out.push({ i, own, use: null }); }
+  if (P !== me || !showing('#sp-msg')) return; me.out = out; drawPieces(); }
+function drawPieces() { const l = P.out, fresh = l.filter(x => !x.use).length;
+  sheet('Are these right?', `${l.map((x, n) => `<div class="spi">${ph(x.i)}<div><h3>${esc(x.use ? nameOf(item(x.use)) : autoName(x.i))}</h3>${x.own.length ? `<p class="sm">Do you already have this one?</p><div class="strip"><button class="pc" data-do="sp-use" data-id="${n}:" aria-pressed="${!x.use}">${ph(x.i)}<span class="n">New piece</span></button>${x.own.map(o => `<button class="pc" data-do="sp-use" data-id="${n}:${esc(o.id)}" aria-pressed="${x.use === o.id}">${ph(o)}<span class="n">${esc(nameOf(o))}</span></button>`).join('')}</div>` : '<p class="sm">New in your closet. You can change the details later.</p>'}</div></div>`).join('')}
+<div class="row eq"><button class="b q" data-do="sp-back">Back</button><button class="b" data-do="sp-save">${l.length > 1 ? 'Save outfit' : 'Save piece'}${fresh ? ` and add ${fresh}` : ''}</button></div>`); }
+async function savePieces() { const l = P.out, from = P.from, add = l.filter(x => !x.use).map(x => x.i), ids = [...new Set(l.map(x => x.use || x.i.id))];
+  for (const i of add) await save('items', i); const old = from && item(from); if (old) { await drop('items', from); S.lock.delete(from); }
+  const same = S.outfits.find(o => sig(o.itemIds) === sig(ids)), v = ids.length < 2 || same ? null : { id: uid(), itemIds: ids, name: '', note: '', from: 'her', worn: [], created: Date.now() }; if (v) await save('outfits', v);
+  URL.revokeObjectURL(P.url); P = null; S.deck = null; S.oview = 'saved'; shut(); go(ids.length > 1 ? 'outfits' : 'closet'); if (v || same) outfit((v || same).id);
+  toast([same ? 'You already had this outfit' : v ? 'Outfit saved' : '', add.length ? `${add.length} piece${add.length > 1 ? 's' : ''} added` : ''].filter(Boolean).join(', ') || 'Saved', async () => { if (v) await drop('outfits', v.id); for (const i of add) await drop('items', i.id); if (old) await save('items', old); S.deck = null; shut(); render(); });
+  if (!ai.asked) setTimeout(() => $('#sheet').open || offer(), 7000); }
+
 // ---- sheets
 let E; // piece being edited
 function edit(id) { const i = item(id); if (!i) return; E = { ...i, colors: i.colors.map(c => ({ ...c })) }; drawEdit(); }
@@ -128,7 +171,7 @@ function drawEdit() { const i = E, near = i.colors[0] && colorName(i.colors[0].h
 <label>Weather<select id="e-warm">${WARM.map((l, k) => `<option value="${k}" ${k === i.warm ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
 <div class="f"><span>Main colour: <span id="e-cn">${esc(near || 'not set')}</span></span><div class="sw">${PALETTE.map(([n, h]) => `<button data-do="color" data-id="${h}" aria-label="${n}" title="${n}" aria-pressed="${n === near}"><i style="background:${h}"></i></button>`).join('')}</div></div>
 <label>Note<input id="e-note" value="${esc(i.note)}" placeholder="Brand, size, price"></label>
-<button class="b" data-do="save-item">Save</button>${i.status === 'closet' ? `<button class="b q" data-do="around" data-id="${esc(i.id)}">Find outfits with this</button>` : ''}
+<button class="b" data-do="save-item">Save</button>${i.status === 'closet' ? `<button class="b q" data-do="split" data-id="${esc(i.id)}">More than one piece in this photo? Split it</button><button class="b q" data-do="around" data-id="${esc(i.id)}">Find outfits with this</button>` : ''}
 ${used.length ? `<div><h3>In ${used.length} saved outfit${used.length > 1 ? 's' : ''}</h3><div class="strip" style="margin-top:8px">${used.map(o => `<button class="pc" style="width:120px" data-do="outfit" data-id="${esc(o.id)}">${look(pieces(o))}</button>`).join('')}</div></div>` : ''}<button class="b r" data-do="del-item">Remove this piece</button>`); }
 const pull = () => { if (!$('#e-name')) return; E.name = $('#e-name').value.trim(); E.note = $('#e-note').value.trim(); E.type = $('#e-type').value; E.pattern = $('#e-pattern').value; E.form = +$('#e-form').value; E.warm = +$('#e-warm').value; if ($('#e-cut')) E.useCut = $('#e-cut').checked; };
 function outfit(id) { const o = S.outfits.find(x => x.id === id); if (!o) return; const p = pieces(o); S.open = id;
@@ -191,6 +234,10 @@ const DO = {
   forget: async () => { const old = { likes: S.likes, nos: S.nos }; for (const k in old) for (const x of old[k]) await drop(k, x.id); S.deck = null; S.fb = null; shut(); render(); toast('Ratings forgotten', async () => { for (const k in old) for (const x of old[k]) await save(k, x); S.deck = null; render(); }); },
   promote: async () => { const o = S.likes.find(x => x.id === S.open); await save('outfits', { id: uid(), itemIds: o.itemIds, name: '', note: '', from: 'idea', worn: [], created: Date.now() }); await drop('likes', o.id); S.oview = 'saved'; S.deck = null; shut(); render(); toast('Saved to outfits'); },
   unlike: async () => { const o = S.likes.find(x => x.id === S.open); await drop('likes', o.id); S.deck = null; shut(); render(true); toast('Removed from liked ideas', async () => { await save('likes', o); render(true); }); },
+  newoutfit: () => sheet('New outfit', `<button class="b" data-do="fromphoto">Start from an outfit photo</button><p class="sm">The app finds the separate pieces, adds them to the closet and saves the outfit. Clothes laid out flat with some space between them work best.</p>${closet().length > 1 ? '<button class="b q" data-do="build">Pick from my closet</button>' : ''}`),
+  fromphoto: () => $('#onefile').click(), split: id => startSplit(item(id).photo, id), 'sp-find': find, 'sp-next': cutPieces, 'sp-back': () => drawSplit(), 'sp-save': savePieces,
+  'sp-add': () => { const n = P.list.length % 4; P.list.push({ b: [.25 + n * .05, .25 + n * .05, .65 + n * .05, .6 + n * .05], kind: ['top', 'bottom', 'shoes', 'layer', 'bag'].find(k => !P.list.some(x => x.kind === k)) || 'extra' }); P.at = P.list.length - 1; drawSplit(); },
+  'sp-del': () => { P.list.splice(P.at, 1); P.at = Math.min(P.at, P.list.length - 1); drawSplit(); }, 'sp-use': k => { const [n, id] = [k.slice(0, k.indexOf(':')), k.slice(k.indexOf(':') + 1)]; P.out[+n].use = id || null; const y = $('#sheet').scrollTop; drawPieces(); $('#sheet').scrollTop = y; },
   build: () => build(), 'edit-outfit': () => build(S.outfits.find(o => o.id === S.open)), bslot: k => { B.slot = k; drawBuild(); },
   pick: id => { const s = slotOf(item(id)); if (B.ids.has(id)) B.ids.delete(id); else { if (!['layer', 'extra'].includes(s)) [...B.ids].forEach(x => item(x) && slotOf(item(x)) === s && B.ids.delete(x)); B.ids.add(id); } drawBuild(); },
   'save-build': async () => { const ids = [...B.ids].filter(item), old = S.outfits.find(o => o.id === B.id), twin = S.outfits.find(o => o.id !== B.id && sig(o.itemIds) === sig(ids)); if (twin) return toast('You already saved this outfit');
@@ -200,11 +247,12 @@ const DO = {
   'del-outfit': async () => { const o = S.outfits.find(x => x.id === S.open); await drop('outfits', o.id); S.deck = null; shut(); render(true); toast('Outfit deleted', async () => { await save('outfits', o); S.deck = null; render(true); }); },
 };
 document.addEventListener('click', e => { const n = e.target.closest('nav [data-tab]'); if (n) return go(n.dataset.tab); const b = e.target.closest('[data-do]'); if (b && !b.disabled) Promise.resolve(DO[b.dataset.do]?.(b.dataset.id)).catch(console.warn); });
-document.addEventListener('change', e => { if (e.target.id === 'f-season' || e.target.id === 'f-occasion') { S[e.target.id.slice(2)] = e.target.value; S.fb = null; S.deck = null; return render(); } if (e.target.id === 'e-type') { const t = typeOf(e.target.value); $('#e-form').value = t.form; $('#e-warm').value = t.warm; pull(); $('#e-name').placeholder = autoName(E); } });
+document.addEventListener('change', e => { if (e.target.id === 'f-season' || e.target.id === 'f-occasion') { S[e.target.id.slice(2)] = e.target.value; S.fb = null; S.deck = null; return render(); } if (e.target.id === 'sp-kind') { const p = P.list[P.at]; p.kind = e.target.value; p.set = true; return; } if (e.target.id === 'e-type') { const t = typeOf(e.target.value); $('#e-form').value = t.form; $('#e-warm').value = t.warm; pull(); $('#e-name').placeholder = autoName(E); } });
 document.addEventListener('input', e => { if (e.target.id !== 'q') return; S.q = e.target.value; const t = document.createElement('div'); t.innerHTML = VIEW.closet(); $('#list').replaceWith(t.querySelector('#list')); });
 document.addEventListener('paste', e => { const f = [...(e.clipboardData?.files || [])]; if (f.length) { adding = S.tab === 'shop' ? 'maybe' : 'closet'; shut(); addFiles(f); } });
-$('#files').onchange = e => addFiles(e.target.files); $('#restore').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) restore(f); };
+$('#onefile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) startSplit(f); }; $('#files').onchange = e => addFiles(e.target.files); $('#restore').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) restore(f); };
 $('#sheet').addEventListener('click', e => e.target.id === 'sheet' && shut());
+$('#sheet').addEventListener('close', () => { if (!$('#sheet').open) { if (P?.state === 'busy') finder.stop(); document.body.append($('#toast')); $('#sheet').replaceChildren(); } });
 try { [S.items, S.outfits, S.nos, S.likes] = await Promise.all(['items', 'outfits', 'nos', 'likes'].map(all)); render(); if (ai.crashed && ai.on) { ai.on = false; offer(); } else if (S.items.some(i => !i.emb)) ai.asked ? readAll() : offer(); }
 catch (e) { console.error(e); $('#view').innerHTML = e.message === 'blocked' ? '<p>The app was updated. Close its other tabs and open it again.</p>' : '<p>The closet could not be opened. Private browsing can block storage, so open this page in a normal window.</p>'; }
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(console.warn);
