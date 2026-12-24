@@ -8,7 +8,7 @@ const item = id => S.items.find(i => i.id === id), pieces = o => o.itemIds.map(i
 let sty; const stylist = () => sty ||= new Stylist(S.items, S.outfits, S.nos), dirty = () => { sty = null; };
 const urls = new Map(), src = i => { const b = i.useCut && i.cut || i.photo, u = urls.get(i.id); if (u?.b === b) return u.u; if (u) URL.revokeObjectURL(u.u); const n = URL.createObjectURL(b); urls.set(i.id, { b, u: n }); return n; };
 const autoName = i => { const c = i.colors[0] && colorName(i.colors[0].hex), p = i.pattern !== 'plain' && PATTERNS.find(x => x.id === i.pattern).label.toLowerCase(); return [c, p, typeOf(i.type).label.toLowerCase()].filter(Boolean).join(' ').replace(/^./, m => m.toUpperCase()); };
-const nameOf = i => i.name || (i.emb || i.edited ? autoName(i) : 'New piece');
+const nameOf = i => i.name || (i.emb || i.edited || i.sample ? autoName(i) : 'New piece');
 const ph = i => `<span class="ph"><img class="${i.useCut && i.cut ? 'cut' : ''}" src="${src(i)}" alt="" loading="lazy"></span>`;
 const titleOf = o => o.name || pieces(o).filter(i => ['top', 'bottom', 'dress'].includes(slotOf(i))).map((i, k) => k ? nameOf(i).toLowerCase() : nameOf(i)).join(', ') || 'Outfit';
 const card = (i, o = {}) => `<button class="pc" data-do="${o.do || 'item'}" data-id="${esc(i.id)}" ${o.on !== undefined ? `aria-pressed="${o.on}"` : ''}>${ph(i)}${o.tag ? `<span class="tag" style="bottom:auto;top:6px">${esc(o.tag)}</span>` : ''}<span class="n">${esc(nameOf(i))}</span></button>`;
@@ -24,7 +24,7 @@ const VIEW = {
   closet() {
     const mine = closet(); $('#title').textContent = 'Closet';
     $('#tools').innerHTML = `<button class="ico" data-do="settings" aria-label="Settings and backup"><svg class="ic" viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.500"/><circle cx="8" cy="17" r="2.500"/></svg></button><button class="b" data-do="add">Add clothes</button>`;
-    if (!mine.length) return `<div class="empty">${RAIL}<h2>Hang up your first pieces</h2><p>Lay each one on a plain floor or bed and take a photo from above. You can pick many photos at once.</p><button class="b" data-do="add">Add clothes</button><p class="sm">Photos stay on this phone.</p></div>`;
+    if (!mine.length) return `<div class="empty">${RAIL}<h2>Hang up your first pieces</h2><p>Lay each one on a plain floor or bed and take a photo from above. You can pick many photos at once.</p><button class="b" data-do="add">Add clothes</button>${exLink()}<p class="sm">Photos stay on this phone.</p></div>`;
     const have = SLOTS.filter(([s]) => mine.some(i => slotOf(i) === s)), check = mine.filter(i => i.check), q = S.q.toLowerCase();
     if (S.slot !== 'all' && S.slot !== 'check' && !have.some(h => h[0] === S.slot) || S.slot === 'check' && !check.length) S.slot = 'all';
     const list = mine.filter(i => (S.slot === 'all' || (S.slot === 'check' ? i.check : slotOf(i) === S.slot)) && (!q || (nameOf(i) + ' ' + autoName(i) + ' ' + (i.note || '')).toLowerCase().includes(q))).sort((a, b) => b.created - a.created);
@@ -63,12 +63,29 @@ const save = async (store, v) => { const l = S[store], k = l.findIndex(x => x.id
 const drop = async (store, id) => { await del(store, id); S[store] = S[store].filter(x => x.id !== id); dirty(); };
 
 // ---- adding photos
+// ---- example clothes, to try the app before photographing anything
+const EXAMPLES = { skirt: 'midiskirt', pants: 'trousers', sweater: 'jumper', shirt: 'shirt', tshirt: 'tshirt', dress: 'dress', jacket: 'jacket', shoes: 'sneakers' };
+const exLink = () => `<button class="b q" data-do="examples">Try with 80 example clothes</button>`;
+async function examples() {
+  shut(); if (S.items.some(i => i.sample) || busy) return; status('Getting the example clothes', 0);
+  const list = Object.entries(EXAMPLES).flatMap(([k, type]) => Array.from({ length: 10 }, (_, n) => ({ url: `examples/${k}-${n}.jpg`, type }))); let n = 0;
+  const files = await Promise.all(list.map(async e => { try { const r = await fetch(e.url); if (!r.ok) throw 0; const b = await r.blob(); status('Getting the example clothes', ++n / list.length); return Object.assign(new File([b], 'example.jpg', { type: 'image/jpeg' }), { example: e.type, src: e.url }); } catch { return null; } }));
+  const ok = files.filter(Boolean); if (!ok.length) { status(''); return toast('The examples need an internet connection'); }
+  adding = 'closet'; await addFiles(ok);
+}
+async function noExamples() {
+  const it = S.items.filter(i => i.sample), ids = new Set(it.map(i => i.id)), hit = o => o.itemIds.some(x => ids.has(x)), out = S.outfits.filter(hit), nos = S.nos.filter(hit);
+  for (const [s, l] of [['items', it], ['outfits', out], ['nos', nos]]) for (const x of l) await drop(s, x.id);
+  S.lock.clear(); S.deck = null; shut(); render(); toast('Example clothes removed', async () => { for (const [s, l] of [['items', it], ['outfits', out], ['nos', nos]]) for (const x of l) await save(s, x); S.deck = null; render(); });
+}
+
+
 let adding = 'closet', busy = 0, reading = false;
 const status = (t, p) => { const s = $('#status'); s.hidden = !t; if (t) s.innerHTML = `${esc(t)}${p !== undefined ? `<i><b style="width:${Math.round(p * 100)}%"></b></i>` : ''}`; };
 async function addFiles(files) {
   files = [...files].filter(f => !f.type || f.type.startsWith('image/')); if (!files.length) return; const to = adding; let bad = 0, last; busy++; navigator.storage?.persist?.();
   for (const [n, f] of files.entries()) { status(`Adding photo ${n + 1} of ${files.length}`, n / files.length);
-    try { const p = await readPhoto(f); last = { id: uid(), ...p, useCut: !!p.cut, type: 'tshirt', pattern: 'plain', form: 0, warm: 0, emb: null, check: true, name: '', status: to, created: Date.now() }; await save('items', last); if (S.tab === (to === 'maybe' ? 'shop' : 'closet')) render(true); } catch (e) { console.warn(e); bad++; } }
+    try { const p = await readPhoto(f); last = { id: uid(), ...p, useCut: !!p.cut, type: 'tshirt', pattern: 'plain', form: 0, warm: 0, emb: null, check: true, name: '', status: to, created: Date.now(), ...(f.example && { sample: f.src, type: f.example, form: typeOf(f.example).form, warm: typeOf(f.example).warm }) }; await save('items', last); if (S.tab === (to === 'maybe' ? 'shop' : 'closet')) render(true); } catch (e) { console.warn(e); bad++; } }
   busy--; status(''); S.deck = null; if (bad) toast(`${bad} photo${bad > 1 ? 's' : ''} could not be opened`);
   if (!ai.asked) offer(); else { await readAll(); if (last && files.length === 1) { if (to === 'maybe') report(last.id); else edit(last.id); } }
 }
@@ -77,7 +94,7 @@ async function readAll() { // give every new piece its fingerprint and tags
   ai.onprogress = (a, b) => a >= b ? status('Starting the style model') : status(`Getting the style model, ${Math.round(a / 1e6)} of ${Math.round(b / 1e6)} MB`, a / b);
   try { for (;;) { const left = S.items.filter(i => !i.emb && !err.includes(i.id)); if (!left.length) break; const i = left[0]; status(`Looking at your clothes, ${left.length} to go`);
       let emb; try { emb = await ask(i.photo); } catch (e) { console.warn(e); err.push(i.id); if (err.length > 1 || !S.items.some(x => x.emb)) { toast('The style model did not start. You can fill in details yourself and retry in settings.'); break; } continue; }
-      const now = item(i.id); if (!now) continue; const t = await tags(emb); await save('items', { ...now, emb, ...(now.edited ? {} : { type: t.type, pattern: t.pattern, form: t.form, warm: t.warm, colors: t.worn ? dropSkin(i.colors) : i.colors, check: t.sure < .5 }) });
+      const now = item(i.id); if (!now) continue; const t = await tags(emb); await save('items', { ...now, emb, ...(now.edited ? {} : { type: t.type, pattern: t.pattern, form: t.form, warm: t.warm, colors: t.worn ? dropSkin(i.colors) : i.colors, check: t.sure < .8 }) });
       if (['closet', 'shop'].includes(S.tab) && !$('#sheet').open) render(true); } }
   finally { reading = false; S.deck = null; status(''); if (S.tab !== 'ideas' || !$('#sheet').open) render(true); }
 }
@@ -116,7 +133,7 @@ ${r.outfits.length ? `<div><h3>Outfits you could make</h3><div class="looks" sty
 ${n ? `<div><h3>Best partners</h3><div class="strip" style="margin-top:8px">${r.good.slice(0, 12).map(x => card(x.i)).join('')}</div></div>` : ''}
 <div class="row eq"><button class="b q" data-do="fix" data-id="${esc(id)}">Fix details</button><button class="b" data-do="bought">I bought it</button></div><button class="b r" data-do="del-item">Not buying it</button>`); }
 async function settings() { let u = ''; try { const e = await navigator.storage.estimate(); u = `${Math.round(e.usage / 1e6)} MB used on this phone, model included.`; } catch {}
-  sheet('Settings and backup', `<div><h3>Backup</h3><p>Everything lives only on this phone. Save a backup file now and then, for example to iCloud Drive or Google Drive. Deleting the app deletes the closet.</p></div><div class="row eq"><button class="b" data-do="backup">Save a backup</button><button class="b q" data-do="restore">Restore one</button></div><div><h3>Style model</h3><p>${ai.on ? `On. ${S.items.filter(i => i.emb).length} of ${S.items.length} pieces recognised.` : 'Off. Matching uses colours and the details you fill in.'}</p></div><button class="b q" data-do="${ai.on && S.items.every(i => i.emb) ? 'ai-off' : 'ai-on'}">${ai.on ? S.items.every(i => i.emb) ? 'Turn off' : 'Try again' : 'Turn on (about 115 MB)'}</button><p class="sm">${u} ${S.outfits.length} outfits saved, ${S.nos.length} ideas turned down.</p>`); }
+  sheet('Settings and backup', `<div><h3>Backup</h3><p>Everything lives only on this phone. Save a backup file now and then, for example to iCloud Drive or Google Drive. Deleting the app deletes the closet.</p></div><div class="row eq"><button class="b" data-do="backup">Save a backup</button><button class="b q" data-do="restore">Restore one</button></div><div><h3>Example clothes</h3><p>${S.items.some(i => i.sample) ? 'Removing them also removes outfits made with them. Your own clothes stay.' : 'Load 80 pieces to try things out. You can remove them in one go.'}</p></div>${S.items.some(i => i.sample) ? '<button class="b q" data-do="no-examples">Remove example clothes</button>' : exLink()}<div><h3>Style model</h3><p>${ai.on ? `On. ${S.items.filter(i => i.emb).length} of ${S.items.length} pieces recognised.` : 'Off. Matching uses colours and the details you fill in.'}</p></div><button class="b q" data-do="${ai.on && S.items.every(i => i.emb) ? 'ai-off' : 'ai-on'}">${ai.on ? S.items.every(i => i.emb) ? 'Turn off' : 'Try again' : 'Turn on (about 115 MB)'}</button><p class="sm">${u} ${S.outfits.length} outfits saved, ${S.nos.length} ideas turned down.</p>`); }
 
 // ---- backup
 const b64 = b => b && new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); });
@@ -134,7 +151,7 @@ async function restore(f) { let j; try { j = JSON.parse(await f.text()); if (j.a
 const pickFiles = to => { adding = to; const f = $('#files'); f.multiple = to === 'closet'; f.value = ''; f.click(); };
 const step = () => { S.at++; S.fresh = false; render(); };
 const DO = {
-  add: () => pickFiles('closet'), addmaybe: () => pickFiles('maybe'), close: shut, settings, backup, restore: () => $('#restore').click(), item: id => { const i = item(id); i?.status === 'maybe' ? report(id) : edit(id); }, fix: edit, report, outfit,
+  add: () => pickFiles('closet'), addmaybe: () => pickFiles('maybe'), close: shut, settings, examples, 'no-examples': noExamples, backup, restore: () => $('#restore').click(), item: id => { const i = item(id); i?.status === 'maybe' ? report(id) : edit(id); }, fix: edit, report, outfit,
   slot: k => { S.slot = k; render(); }, season: k => { S.season = k; S.deck = null; render(); }, occasion: k => { S.occasion = k; S.deck = null; render(); },
   'ai-on': () => { ai.clear(); ai.on = true; shut(); readAll(); }, 'ai-off': () => { ai.on = false; shut(); render(); },
   color: h => { pull(); E.colors = [{ hex: h, share: .8 }, ...E.colors.slice(1)]; const n = colorName(h); $('#e-cn').textContent = n; $('#e-name').placeholder = autoName(E); document.querySelectorAll('.sw button').forEach(b => b.setAttribute('aria-pressed', b.dataset.id === h)); },

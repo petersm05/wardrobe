@@ -1,5 +1,5 @@
 // Photo work that needs no model: resize, cut out a plain background, read the colours.
-import { lab, dE } from './engine.js';
+import { lab, dE, tone } from './engine.js';
 const canvas = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
 const blobOf = (c, type, q) => new Promise((r, x) => c.toBlob(b => b ? r(b) : x(new Error('Could not save the photo')), type, q));
 const hex = c => '#' + c.map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
@@ -26,8 +26,15 @@ function colors(d, m, w, h) {
   let g; for (let n = 0; n < 10; n++) { g = mid.map(() => ({ w: 0, l: [0, 0, 0], c: [0, 0, 0] }));
     for (const p of pts) { let k = 0; for (let j = 1; j < 5; j++) if (D(p.l, mid[j]) < D(p.l, mid[k])) k = j; const q = g[k]; q.w += p.w; for (let z = 0; z < 3; z++) { q.l[z] += p.l[z] * p.w; q.c[z] += p.c[z] * p.w; } }
     g.forEach((q, k) => { if (q.w) mid[k] = q.l.map(v => v / q.w); }); }
+  // A colour that is denser along the photo's edges than in its middle is floor or wall, not clothing.
+  const at = g.map(() => [0, 0]); let nr = 0, nm = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = (y * w + x) * 4, u = x / w, v = y / h, ring = u < .1 || u > .9 || v < .07 || v > .93, core = u > .28 && u < .72 && v > .25 && v < .75; if (!ring && !core || d[i + 3] < 120) continue;
+    const l = lab(hex([d[i], d[i + 1], d[i + 2]])); let k = 0; for (let j = 1; j < 5; j++) if (D(l, mid[j]) < D(l, mid[k])) k = j; at[k][ring ? 0 : 1]++; ring ? nr++ : nm++; }
+  const cloth = g.filter((q, k) => q.w && at[k][0] / (nr || 1) <= 1.25 * at[k][1] / (nm || 1)); if (cloth.length && cloth.reduce((s, q) => s + q.w, 0) > .12 * g.reduce((s, q) => s + q.w, 0)) g = cloth;
   const tot = g.reduce((s, q) => s + q.w, 0), out = [];
   for (const q of g.filter(q => q.w).sort((a, b) => b.w - a.w)) { const v = { hex: hex(q.c.map(x => x / q.w)), share: q.w / tot }, near = out.find(o => dE(o.hex, v.hex) < 17); if (near) near.share += v.share; else out.push(v); }
+  // White clothes photographed indoors come out light grey.
+  for (const c of out) { const t = tone(c.hex); if (t.C < 8 && t.L > 72) c.hex = '#f4f4f4'; }
   return out.sort((a, b) => b.share - a.share).filter((c, i) => !i || c.share > .1).slice(0, 3);
 }
 export async function readPhoto(file) {
@@ -43,6 +50,11 @@ export async function readPhoto(file) {
   const flat = canvas(w, h), fx = flat.getContext('2d'); fx.fillStyle = '#fff'; fx.fillRect(0, 0, w, h); fx.drawImage(c, 0, 0);
   const photo = await blobOf(flat, 'image/jpeg', .86); let cut = null;
   if (bg.plain && gone > .12 && gone < .93) {
+    // drop loose specks of floor: keep only parts at least 4% the size of the largest
+    const id = new Int32Array(w * h), size = [0];
+    for (let i = 0; i < id.length; i++) if (!bg.m[i] && !id[i]) { const n = size.length, st = [i]; id[i] = n; size[n] = 0;
+      while (st.length) { const p = st.pop(), X = p % w; size[n]++; for (const q of [X && p - 1, X < w - 1 && p + 1, p - w, p + w]) if (q !== false && q >= 0 && q < id.length && !bg.m[q] && !id[q]) { id[q] = n; st.push(q); } } }
+    const big = size.reduce((m, v) => Math.max(m, v), 0); for (let i = 0; i < id.length; i++) if (id[i] && size[id[i]] < big * .04) bg.m[i] = 1;
     let x0 = w, y0 = h, x1 = 0, y1 = 0;
     for (let i = 0; i < bg.m.length; i++) { const X = i % w, Y = (i / w) | 0; if (bg.m[i]) img.data[i * 4 + 3] = 0; else { x0 = Math.min(x0, X); x1 = Math.max(x1, X); y0 = Math.min(y0, Y); y1 = Math.max(y1, Y);
       let e = 0; if (X && bg.m[i - 1]) e++; if (X < w - 1 && bg.m[i + 1]) e++; if (Y && bg.m[i - w]) e++; if (Y < h - 1 && bg.m[i + w]) e++; if (e && !bg.clear) img.data[i * 4 + 3] = 255 - e * 60; } }
