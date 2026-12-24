@@ -32,12 +32,12 @@ const VIEW = {
   },
   outfits() {
     $('#title').textContent = 'Outfits'; $('#tools').innerHTML = closet().length > 1 ? '<button class="b" data-do="build">New outfit</button>' : '';
-    const l = S.outfits.filter(o => pieces(o).length).sort((a, b) => b.created - a.created);
+    const l = S.outfits.filter(o => pieces(o).length).sort((a, b) => !!b.fav - !!a.fav || b.created - a.created);
     const lk = S.likes.filter(o => o.itemIds.every(item)).sort((a, b) => b.created - a.created); if (!lk.length) S.oview = 'saved';
     const bar = lk.length ? chips([['saved', `Saved ${l.length}`], ['liked', `Liked ideas ${lk.length}`]], S.oview, 'oview') : '';
     if (S.oview === 'liked') return bar + `<div class="looks">${lk.map(o => `<button class="pc" data-do="liked" data-id="${esc(o.id)}">${look(pieces(o))}<span class="n">${esc(titleOf(o))}</span></button>`).join('')}</div>`;
     if (!l.length) return `${bar}<div class="empty">${bar ? '' : RAIL}<h2>Save the matches you love</h2><p>Every outfit you save also teaches the app your taste, so new ideas get closer to it.</p>${closet().length > 1 ? '<button class="b" data-do="build">Put one together</button>' : '<button class="b" data-do="add">Add clothes first</button>'}</div>`;
-    return `${bar}<div class="looks">${l.map(o => `<button class="pc" data-do="outfit" data-id="${esc(o.id)}">${look(pieces(o))}<span class="n">${esc(titleOf(o))}</span><small>${worn(o)}</small></button>`).join('')}</div>`;
+    return `${bar}<div class="looks">${l.map(o => `<button class="pc" data-do="outfit" data-id="${esc(o.id)}">${look(pieces(o))}${o.fav ? `<span class="hrt" role="img" aria-label="Favourite">${HEART}</span>` : ''}<span class="n">${esc(titleOf(o))}</span><small>${worn(o)}</small></button>`).join('')}</div>`;
   },
   ideas() {
     $('#title').textContent = 'Ideas'; $('#tools').innerHTML = '<button class="b q" data-do="taste">Your taste</button>';
@@ -56,6 +56,8 @@ const VIEW = {
   },
 };
 const THUMB = d => `<svg class="ic" viewBox="0 0 24 24" ${d === 'down' ? 'style="transform:rotate(180deg)"' : ''}><path d="M7 11v9H4v-9h3Zm0 0 4-8c1.700 0 2.500 1.200 2.300 2.800L12.800 9H18c1.400 0 2.200 1.200 1.900 2.500l-1.500 6.500c-.3 1.200-1.200 2-2.400 2H7"/></svg>`;
+const HEART = '<svg class="ic" viewBox="0 0 24 24"><path d="M12 20S4 15.2 4 9.3C4 6.8 5.900 5 8.100 5c1.600 0 3 .9 3.900 2.400C12.900 5.900 14.300 5 15.900 5 18.100 5 20 6.800 20 9.300 20 15.200 12 20 12 20Z"/></svg>';
+const heart = o => `<button class="b q hb" data-do="fav" aria-pressed="${!!o.fav}">${HEART}${o.fav ? 'You love this one' : 'Love this outfit'}</button>${o.fav ? `<div class="fb"><h3>What do you love about it?</h3><div class="chips wrap">${WHY.yes.map(([k, l]) => `<button data-do="favwhy" data-id="${k}" aria-pressed="${!!o.why?.includes(k)}">${l}</button>`).join('')}</div><p class="sm">Optional. It helps new ideas get closer to this.</p></div>` : ''}`;
 const WHY = { no: [['colour', 'The colours'], ['pattern', 'The patterns'], ['style', 'The style mix'], ['dressy', 'Too dressy'], ['casual', 'Too casual'], ['today', 'Just not today']], yes: [['colour', 'The colours'], ['pattern', 'The patterns'], ['style', 'The style mix']] };
 const why = () => { const v = S.fb; return `<div class="fb"><h3>${v.good ? 'What do you like?' : 'What is off?'}</h3><div class="chips wrap">${WHY[v.good ? 'yes' : 'no'].map(([k, l]) => `<button data-do="why" data-id="${k}" aria-pressed="${v.why.includes(k)}">${l}</button>`).join('')}</div><p class="sm">Optional. Or tap the piece it is about.</p><div class="row eq"><button class="b q" data-do="unvote">Undo</button><button class="b" data-do="next">Next idea</button></div></div>`; };
 function taste() { const t = stylist().taste_.learned(), n = S.likes.length + S.nos.length, list = (h, l) => l.length ? `<div><h3>${h}</h3><ul class="learn">${l.map(x => `<li><span>${esc(say(x.f))}</span><i><b style="width:${Math.min(100, Math.round(Math.abs(x.w) * 180))}%"></b></i></li>`).join('')}</ul></div>` : '';
@@ -87,7 +89,7 @@ async function examples() {
 }
 async function noExamples(_, swap) { // ratings carry their own description of the outfit, so what the app learned survives
   const it = S.items.filter(i => i.sample), ids = new Set(it.map(i => i.id)), out = S.outfits.filter(o => o.itemIds.some(x => ids.has(x)));
-  const as = out.map(o => ({ id: uid(), itemIds: o.itemIds, why: [], piece: null, pairs: pairsOf(pieces(o)), created: o.created })); for (const v of as) await save('likes', v);
+  const as = out.map(o => ({ id: uid(), itemIds: o.itemIds, why: o.fav && o.why || [], piece: null, pairs: pairsOf(pieces(o)), created: o.created })); for (const v of as) await save('likes', v);
   for (const v of [...S.likes, ...S.nos].filter(v => !v.pairs && v.itemIds.every(item))) await save(S.likes.includes(v) ? 'likes' : 'nos', { ...v, pairs: pairsOf(pieces(v)) });
   for (const [s, l] of [['items', it], ['outfits', out]]) for (const x of l) await drop(s, x.id);
   S.lock.clear(); S.deck = null; S.fb = null; shut(); render(); if (!swap) toast('Example clothes removed', async () => { for (const v of as) await drop('likes', v.id); for (const [s, l] of [['items', it], ['outfits', out]]) for (const x of l) await save(s, x); S.deck = null; render(); });
@@ -130,8 +132,10 @@ function drawEdit() { const i = E, near = i.colors[0] && colorName(i.colors[0].h
 ${used.length ? `<div><h3>In ${used.length} saved outfit${used.length > 1 ? 's' : ''}</h3><div class="strip" style="margin-top:8px">${used.map(o => `<button class="pc" style="width:120px" data-do="outfit" data-id="${esc(o.id)}">${look(pieces(o))}</button>`).join('')}</div></div>` : ''}<button class="b r" data-do="del-item">Remove this piece</button>`); }
 const pull = () => { if (!$('#e-name')) return; E.name = $('#e-name').value.trim(); E.note = $('#e-note').value.trim(); E.type = $('#e-type').value; E.pattern = $('#e-pattern').value; E.form = +$('#e-form').value; E.warm = +$('#e-warm').value; if ($('#e-cut')) E.useCut = $('#e-cut').checked; };
 function outfit(id) { const o = S.outfits.find(x => x.id === id); if (!o) return; const p = pieces(o); S.open = id;
-  sheet('Outfit', `<div style="max-width:380px;width:100%;margin:auto">${look(p)}</div><label>Name<input id="o-name" value="${esc(o.name)}" placeholder="Friday dinner"></label><label>Note<input id="o-note" value="${esc(o.note)}" placeholder="Tuck the shirt in"></label><p class="sm">${worn(o)}</p><div class="row eq"><button class="b q" data-do="edit-outfit">Change pieces</button><button class="b" data-do="wore">Wore it today</button></div><div class="strip">${p.map(i => card(i)).join('')}</div><button class="b r" data-do="del-outfit">Delete outfit</button>`);
+  sheet('Outfit', `<div style="max-width:380px;width:100%;margin:auto">${look(p)}</div><div id="o-fav" class="fb">${heart(o)}</div><label>Name<input id="o-name" value="${esc(o.name)}" placeholder="Friday dinner"></label><label>Note<input id="o-note" value="${esc(o.note)}" placeholder="Tuck the shirt in"></label><p class="sm">${worn(o)}</p><div class="row eq"><button class="b q" data-do="edit-outfit">Change pieces</button><button class="b" data-do="wore">Wore it today</button></div><div class="strip">${p.map(i => card(i)).join('')}</div><button class="b r" data-do="del-outfit">Delete outfit</button>`);
   for (const k of ['name', 'note']) $('#o-' + k).onchange = async e => { await save('outfits', { ...S.outfits.find(x => x.id === id), [k]: e.target.value.trim() }); if (S.tab === 'outfits') render(true); }; }
+// change the open outfit without losing a name or note that is still being typed
+const patch = async f => { const o = S.outfits.find(x => x.id === S.open), v = { ...o, name: $('#o-name').value.trim(), note: $('#o-note').value.trim(), ...f(o) }; await save('outfits', v); S.deck = null; if (S.tab === 'outfits') render(true); if ($('#o-fav') && S.open === v.id) $('#o-fav').innerHTML = heart(v); };
 let B; // outfit being built
 function build(o) { B = { id: o?.id, ids: new Set(o?.itemIds || []), slot: 'top' }; const d = sheet(o ? 'Change pieces' : 'New outfit', '<div id="bld" style="display:grid;gap:12px"></div>'); drawBuild(); return d; }
 function drawBuild() { const p = [...B.ids].map(item).filter(Boolean), st = stylist(), r = st.score(p), have = SLOTS.filter(([s]) => closet().some(i => slotOf(i) === s)); if (!have.some(h => h[0] === B.slot)) B.slot = have[0][0];
@@ -191,6 +195,7 @@ const DO = {
   pick: id => { const s = slotOf(item(id)); if (B.ids.has(id)) B.ids.delete(id); else { if (!['layer', 'extra'].includes(s)) [...B.ids].forEach(x => item(x) && slotOf(item(x)) === s && B.ids.delete(x)); B.ids.add(id); } drawBuild(); },
   'save-build': async () => { const ids = [...B.ids].filter(item), old = S.outfits.find(o => o.id === B.id), twin = S.outfits.find(o => o.id !== B.id && sig(o.itemIds) === sig(ids)); if (twin) return toast('You already saved this outfit');
     const v = old ? { ...old, itemIds: ids } : { id: uid(), itemIds: ids, name: '', note: '', from: 'her', worn: [], created: Date.now() }; await save('outfits', v); S.deck = null; go('outfits'); outfit(v.id); toast('Outfit saved'); },
+  fav: () => patch(o => ({ fav: !o.fav, why: [] })), favwhy: k => patch(o => ({ why: o.why?.includes(k) ? o.why.filter(x => x !== k) : [...(o.why || []), k] })),
   wore: async () => { const o = S.outfits.find(x => x.id === S.open), w = o.worn || [], today = new Date().toDateString(); if (w.some(d => new Date(d).toDateString() === today)) return toast('Already marked for today'); await save('outfits', { ...o, worn: [...w, Date.now()] }); render(true); outfit(o.id); toast('Marked as worn today'); },
   'del-outfit': async () => { const o = S.outfits.find(x => x.id === S.open); await drop('outfits', o.id); S.deck = null; shut(); render(true); toast('Outfit deleted', async () => { await save('outfits', o); S.deck = null; render(true); }); },
 };

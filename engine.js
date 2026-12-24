@@ -100,7 +100,7 @@ export class Stylist {
       for (let i = 0; i < v.length; i++) for (let j = i + 1; j < v.length; j++) if (!o.piece || v[i].id === o.piece || v[j].id === o.piece) r.push({ a: v[i], b: v[j], o, w }); return r; });
     this.yes = [...split(outfits, 1), ...split(likes, .8)]; this.no = split(nos.filter(o => !o.why?.includes('today')), .5);
     const pairs = o => o.pairs || pairsOf(o.itemIds.map(id => this.items.get(id)).filter(Boolean));
-    this.taste_ = new Taste([...outfits.map(o => ({ good: true, size: o.worn?.length ? 2 : 1.5, pairs: pairs(o) })), ...likes.map(o => ({ good: true, why: o.why, piece: o.piece, pairs: pairs(o) })), ...nos.map(o => ({ good: false, why: o.why, piece: o.piece, pairs: pairs(o) }))]);
+    this.taste_ = new Taste([...outfits.map(o => ({ good: true, size: (o.fav ? 2.5 : 1.5) + (o.worn?.length ? .5 : 0), why: o.fav ? o.why : [], pairs: pairs(o) })), ...likes.map(o => ({ good: true, why: o.why, piece: o.piece, pairs: pairs(o) })), ...nos.map(o => ({ good: false, why: o.why, piece: o.piece, pairs: pairs(o) }))]);
     const good = outfits.length + likes.length; this.w = .3 * good / (good + 6);
     this.wn = .3 * nos.length / (nos.length + 8);
   }
