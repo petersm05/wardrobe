@@ -1,5 +1,5 @@
 // Makes the app open without a connection. The model files are cached by transformers.js itself.
-const V = 'wardrobe-3', SHELL = ['./', 'index.html', 'app.css', 'app.js', 'db.js', 'ai.js', 'ai-worker.js', 'engine.js', 'photo.js', 'labels.js', 'labels.json', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-512.png'];
+const V = 'wardrobe-4', SHELL = ['./', 'index.html', 'app.css', 'app.js', 'db.js', 'ai.js', 'ai-worker.js', 'engine.js', 'photo.js', 'labels.js', 'labels.json', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('wardrobe-') && x !== V).map(x => caches.delete(x)))).then(() => clients.claim())));
 self.addEventListener('fetch', e => { const u = new URL(e.request.url); if (e.request.method !== 'GET') return;

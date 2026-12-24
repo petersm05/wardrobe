@@ -76,19 +76,21 @@ const drop = async (store, id) => { await del(store, id); S[store] = S[store].fi
 // ---- example clothes, to try the app before photographing anything
 const EXAMPLES = { skirt: 'midiskirt', pants: 'trousers', sweater: 'jumper', shirt: 'shirt', tshirt: 'tshirt', dress: 'dress', jacket: 'jacket', shoes: 'sneakers' };
 const exLink = () => `<button class="b q" data-do="examples">Try with 80 example clothes</button>`;
+const oldEx = () => S.items.some(i => /\.jpg$/.test(i.sample || '')); // the first, plainer set
 async function examples() {
-  shut(); if (S.items.some(i => i.sample) || busy) return; status('Getting the example clothes', 0);
-  const list = Object.entries(EXAMPLES).flatMap(([k, type]) => Array.from({ length: 10 }, (_, n) => ({ url: `examples/${k}-${n}.jpg`, type }))); let n = 0;
-  const files = await Promise.all(list.map(async e => { try { const r = await fetch(e.url); if (!r.ok) throw 0; const b = await r.blob(); status('Getting the example clothes', ++n / list.length); return Object.assign(new File([b], 'example.jpg', { type: 'image/jpeg' }), { example: e.type, src: e.url }); } catch { return null; } }));
+  const old = oldEx(); shut(); if (S.items.some(i => i.sample) && !old || busy) return; status('Getting the example clothes', 0);
+  const list = Object.entries(EXAMPLES).flatMap(([k, type]) => Array.from({ length: 10 }, (_, n) => ({ url: `examples/${k}-${n}.webp`, type }))); let n = 0;
+  const files = await Promise.all(list.map(async e => { try { const r = await fetch(e.url); if (!r.ok) throw 0; const b = await r.blob(); status('Getting the example clothes', ++n / list.length); return Object.assign(new File([b], 'example.webp', { type: 'image/webp' }), { example: e.type, src: e.url }); } catch { return null; } }));
   const ok = files.filter(Boolean); if (!ok.length) { status(''); return toast('The examples need an internet connection'); }
+  if (old) { if (ok.length < list.length) { status(''); return toast('Could not get all the new examples. Try again on a better connection'); } await noExamples(null, true); }
   adding = 'closet'; await addFiles(ok);
 }
-async function noExamples() { // ratings carry their own description of the outfit, so what the app learned survives
+async function noExamples(_, swap) { // ratings carry their own description of the outfit, so what the app learned survives
   const it = S.items.filter(i => i.sample), ids = new Set(it.map(i => i.id)), out = S.outfits.filter(o => o.itemIds.some(x => ids.has(x)));
   const as = out.map(o => ({ id: uid(), itemIds: o.itemIds, why: [], piece: null, pairs: pairsOf(pieces(o)), created: o.created })); for (const v of as) await save('likes', v);
   for (const v of [...S.likes, ...S.nos].filter(v => !v.pairs && v.itemIds.every(item))) await save(S.likes.includes(v) ? 'likes' : 'nos', { ...v, pairs: pairsOf(pieces(v)) });
   for (const [s, l] of [['items', it], ['outfits', out]]) for (const x of l) await drop(s, x.id);
-  S.lock.clear(); S.deck = null; S.fb = null; shut(); render(); toast('Example clothes removed', async () => { for (const v of as) await drop('likes', v.id); for (const [s, l] of [['items', it], ['outfits', out]]) for (const x of l) await save(s, x); S.deck = null; render(); });
+  S.lock.clear(); S.deck = null; S.fb = null; shut(); render(); if (!swap) toast('Example clothes removed', async () => { for (const v of as) await drop('likes', v.id); for (const [s, l] of [['items', it], ['outfits', out]]) for (const x of l) await save(s, x); S.deck = null; render(); });
 }
 
 let adding = 'closet', busy = 0, reading = false;
@@ -144,7 +146,7 @@ ${r.outfits.length ? `<div><h3>Outfits you could make</h3><div class="looks" sty
 ${n ? `<div><h3>Best partners</h3><div class="strip" style="margin-top:8px">${r.good.slice(0, 12).map(x => card(x.i)).join('')}</div></div>` : ''}
 <div class="row eq"><button class="b q" data-do="fix" data-id="${esc(id)}">Fix details</button><button class="b" data-do="bought">I bought it</button></div><button class="b r" data-do="del-item">Not buying it</button>`); }
 async function settings() { let u = ''; try { const e = await navigator.storage.estimate(); u = `${Math.round(e.usage / 1e6)} MB used on this phone, model included.`; } catch {}
-  sheet('Settings and backup', `<div><h3>Backup</h3><p>Everything lives only on this phone. Save a backup file now and then, for example to iCloud Drive or Google Drive. Deleting the app deletes the closet.</p></div><div class="row eq"><button class="b" data-do="backup">Save a backup</button><button class="b q" data-do="restore">Restore one</button></div><div><h3>Example clothes</h3><p>${S.items.some(i => i.sample) ? 'Removing them also removes outfits made with them. Your own clothes stay, and so does what the app learned about your taste.' : 'Load 80 pieces to try things out. You can remove them in one go.'}</p></div>${S.items.some(i => i.sample) ? '<button class="b q" data-do="no-examples">Remove example clothes</button>' : exLink()}<div><h3>Style model</h3><p>${ai.on ? `On. ${S.items.filter(i => i.emb).length} of ${S.items.length} pieces recognised.` : 'Off. Matching uses colours and the details you fill in.'}</p></div><button class="b q" data-do="${ai.on && S.items.every(i => i.emb) ? 'ai-off' : 'ai-on'}">${ai.on ? S.items.every(i => i.emb) ? 'Turn off' : 'Try again' : 'Turn on (about 115 MB)'}</button><p class="sm">${u} ${S.outfits.length} outfits saved, ${S.likes.length + S.nos.length} ideas rated.</p>`); }
+  sheet('Settings and backup', `<div><h3>Backup</h3><p>Everything lives only on this phone. Save a backup file now and then, for example to iCloud Drive or Google Drive. Deleting the app deletes the closet.</p></div><div class="row eq"><button class="b" data-do="backup">Save a backup</button><button class="b q" data-do="restore">Restore one</button></div><div><h3>Example clothes</h3><p>${S.items.some(i => i.sample) ? 'Removing them also removes outfits made with them. Your own clothes stay, and so does what the app learned about your taste.' : 'Load 80 pieces to try things out. You can remove them in one go.'}</p></div>${S.items.some(i => i.sample) ? (oldEx() ? '<button class="b" data-do="examples">Swap for the new example clothes</button>' : '') + '<button class="b q" data-do="no-examples">Remove example clothes</button>' : exLink()}<div><h3>Style model</h3><p>${ai.on ? `On. ${S.items.filter(i => i.emb).length} of ${S.items.length} pieces recognised.` : 'Off. Matching uses colours and the details you fill in.'}</p></div><button class="b q" data-do="${ai.on && S.items.every(i => i.emb) ? 'ai-off' : 'ai-on'}">${ai.on ? S.items.every(i => i.emb) ? 'Turn off' : 'Try again' : 'Turn on (about 115 MB)'}</button><p class="sm">${u} ${S.outfits.length} outfits saved, ${S.likes.length + S.nos.length} ideas rated.</p>`); }
 
 // ---- backup
 const b64 = b => b && new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); });
