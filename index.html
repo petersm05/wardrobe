@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>My wardrobe</title>
+<meta name="description" content="Keep your clothes, saved outfits and new outfit ideas in one place. Photos stay on this phone.">
+<meta name="theme-color" content="#b9dcf6" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#1b3a52" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Wardrobe">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icons/icon-180.png"><link rel="icon" href="icons/icon.svg">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" crossorigin href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="app.css"></head>
+<body>
+<header><h1 id="title">Closet</h1><div id="tools"></div></header>
+<div id="status" role="status" hidden></div>
+<main id="view"></main>
+<nav aria-label="Main">
+<button data-tab="closet"><svg viewBox="0 0 24 24"><path d="M12 8a2.2 2.2 0 1 1 1.6-3.7M12 8v2L3 16.5c-1 .8-.6 2 .7 2h16.6c1.300 0 1.700-1.200.7-2L12 10"/></svg>Closet</button>
+<button data-tab="outfits"><svg viewBox="0 0 24 24"><path d="M8 3 3 6l2 4 2-1v5h10V9l2 1 2-4-5-3c-1 2-7 2-8 0ZM7 14l-1 7h5l1-4 1 4h5l-1-7"/></svg>Outfits</button>
+<button data-tab="ideas"><svg viewBox="0 0 24 24"><path d="M4 7h3c5 0 5 10 10 10h3M4 17h3c2 0 3-1.500 4-3.500M20 7h-3c-1.500 0-2.500 1-3.300 2.300M17.500 4.500 20 7l-2.500 2.500M17.500 14.500 20 17l-2.500 2.500"/></svg>Ideas</button>
+<button data-tab="shop"><svg viewBox="0 0 24 24"><path d="M5 8h14l1 13H4L5 8ZM8.500 10.500V7a3.500 3.500 0 0 1 7 0v3.500"/></svg>Shopping</button>
+</nav>
+<dialog id="sheet" aria-modal="true"></dialog>
+<div id="toast" role="status" aria-live="polite" hidden></div>
+<input id="files" type="file" accept="image/*" multiple hidden><input id="restore" type="file" accept=".json,application/json" hidden>
+<script type="module" src="app.js"></script>
+</body></html>

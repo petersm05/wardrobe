@@ -1,0 +1,10 @@
+# My wardrobe
+Keep your clothes and outfits, discover new combinations and check possible buys. Open it at https://petersm05.github.io/wardrobe/
+
+A static web app, hosted on GitHub Pages. There is no server code and no build step.
+
+- iPhone: open the link in Safari, Share, Add to Home Screen. Android: open in Chrome, menu, Add to Home screen.
+- Photos, outfits and the backup stay on the phone (IndexedDB). The host only ever serves the app's own files.
+- On first use the phone downloads the Marqo FashionCLIP vision model (Apache-2.0) from Hugging Face and the Transformers.js runtime from jsDelivr.
+
+`engine.js` matching rules and learning. `photo.js` cut-out and colours. `ai-worker.js` the model. `labels.js` what it can recognise: after changing that file run `python3 tools/serve.py 4178` and open `/make-labels` to rebuild `labels.json`. After changing app files, raise the version in `sw.js`.

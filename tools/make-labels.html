@@ -1,0 +1,9 @@
+<!doctype html><title>Make labels</title><pre id=o>working</pre><script type=module>
+import { AutoTokenizer, CLIPTextModelWithProjection } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2';
+import { TYPES, PATTERNS, WORN } from '/labels.js';
+const ID='Marqo/marqo-fashionCLIP',o=document.getElementById('o');
+try{const tok=await AutoTokenizer.from_pretrained(ID),m=await CLIPTextModelWithProjection.from_pretrained(ID,{dtype:'q8',device:'wasm'});
+const run=async list=>{const r={};for(const x of list){const say=x.say.flatMap(s=>[s,`a photo of ${s}`,`a product photo of ${s}`]);const {text_embeds}=await m(tok(say,{padding:'max_length',truncation:true}));
+const n=text_embeds.normalize().tolist(),v=n[0].map((_,i)=>n.reduce((s,q)=>s+q[i],0)),l=Math.hypot(...v);r[x.id]=btoa(String.fromCharCode(...new Uint8Array(Float32Array.from(v,q=>q/l).buffer)));o.textContent=x.id}return r};
+const j=JSON.stringify({types:await run(TYPES),patterns:await run(PATTERNS),worn:await run(WORN)});await fetch('/save-labels',{method:'POST',body:j});o.textContent='done '+j.length}catch(e){o.textContent='ERR '+(e.stack||e)}
+</script>
